@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install .NET (9 + 10)
+        run: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
+          chmod +x dotnet-install.sh
+          ./dotnet-install.sh --channel 9.0
+          ./dotnet-install.sh --channel 10.0
+          echo "$HOME/.dotnet" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
+
+      - name: Install just
+        uses: extractions/setup-just@v2
+
+      - name: Restore
+        run: just restore
+
+      - name: Build Release
+        run: just publish
+
+      - name: Package artifacts
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd Jellyfin.Plugin.DvdCaptions/bin/Release
+          for tfm in net9.0 net10.0; do
+            if [ -d "$tfm/publish" ]; then
+              zip -j "dvd-captions-${version}-${tfm}.zip" "$tfm/publish/"*.dll
+            fi
+          done
+          sha256sum *.zip > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            Jellyfin.Plugin.DvdCaptions/bin/Release/*.zip
+            Jellyfin.Plugin.DvdCaptions/bin/Release/SHA256SUMS.txt
